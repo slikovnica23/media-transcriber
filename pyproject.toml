@@ -1,0 +1,26 @@
+[build-system]
+requires = ["setuptools>=69"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "media-transcriber"
+version = "0.4.0"
+description = "Local video and audio speech transcription with faster-whisper"
+readme = "README.md"
+license = { file = "LICENSE" }
+requires-python = ">=3.10"
+dependencies = [
+    "faster-whisper>=1.1.0",
+]
+
+[project.optional-dependencies]
+diarization = [
+    "pyannote.audio>=4.0,<5",
+]
+
+[project.scripts]
+media-transcriber = "media_transcriber:main"
+media-transcriber-gui = "media_transcriber_gui:main"
+
+[tool.setuptools]
+py-modules = ["media_transcriber", "media_transcriber_gui", "model_manager"]

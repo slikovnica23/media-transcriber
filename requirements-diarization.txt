@@ -1,0 +1,2 @@
+# Future optional dependency; not installed by the normal setup.
+pyannote.audio>=4.0,<5
