@@ -2,6 +2,8 @@
 
 Media Transcriber 是一个本地运行的 Windows 视频/音频转文字工具，使用 `faster-whisper` 识别语音，支持 TXT、SRT、JSON、批量处理和图形界面。
 
+项目将逐步从转写工具扩展为本地优先、证据可追溯的研究资料库，支持观点整理、时间线分析和基于指定资料的问答。详细规划见[项目路线图](ROADMAP.md)。
+
 ## 重要说明：模型单独下载
 
 程序本身不包含体积较大的 Whisper 模型。
@@ -97,6 +99,7 @@ media-transcriber/
 - [模型安装与下载](docs/模型安装.md)
 - [故障排除](docs/故障排除.md)
 - [Windows 打包发布](docs/打包发布.md)
+- [项目路线图](ROADMAP.md)
 - [更新日志](CHANGELOG.md)
 
 ## 开发和测试
