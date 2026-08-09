@@ -4,13 +4,14 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "media-transcriber"
-version = "0.4.0"
+version = "0.5.0"
 description = "Local video and audio speech transcription with faster-whisper"
 readme = "README.md"
 license = { file = "LICENSE" }
 requires-python = ">=3.10"
 dependencies = [
     "faster-whisper>=1.1.0",
+    "yt-dlp>=2025.1.15",
 ]
 
 [project.optional-dependencies]

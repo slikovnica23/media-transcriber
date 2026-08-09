@@ -27,8 +27,9 @@ from model_manager import (
     model_search_roots,
     resolve_model_reference,
 )
+from web_media import DownloadedMedia, download_public_media, is_web_url
 
-VERSION = "0.4.0"
+VERSION = "0.5.0"
 
 
 VIDEO_EXTENSIONS = {
@@ -370,6 +371,12 @@ def write_json(
         "options": options,
         "segments": segments,
     }
+    if options.get("source_url"):
+        payload["source"] = {
+            "url": options["source_url"],
+            "title": options.get("source_title"),
+            "id": options.get("source_id"),
+        }
     path.write_text(
         json.dumps(payload, ensure_ascii=False, indent=2, default=float) + "\n",
         encoding="utf-8",
@@ -387,9 +394,9 @@ def build_parser() -> argparse.ArgumentParser:
     )
     parser.add_argument(
         "input",
-        type=Path,
+        type=str,
         nargs="?",
-        help="输入的视频或音频文件路径；不填写时进入交互模式",
+        help="输入的视频/音频文件路径或公开网页 URL；不填写时进入交互模式",
     )
     parser.add_argument(
         "--interactive",
@@ -400,12 +407,17 @@ def build_parser() -> argparse.ArgumentParser:
         "--output-dir",
         type=Path,
         default=None,
-        help="输出目录，默认是输入文件旁的 transcripts 目录",
+        help="输出目录，默认是输入文件旁的 transcripts 目录；网页 URL 默认使用当前目录 transcripts",
     )
     parser.add_argument(
         "--output-to-source",
         action="store_true",
         help="将文字稿写到每个媒体文件所在的源目录",
+    )
+    parser.add_argument(
+        "--allow-web",
+        action="store_true",
+        help="允许从公开网页 URL 下载媒体；不会处理登录、付费墙、验证码或 DRM",
     )
     parser.add_argument(
         "--format",
@@ -590,11 +602,31 @@ def interactive_setup(args: argparse.Namespace) -> argparse.Namespace:
 
     while True:
         raw_input = input(
-            "\n请输入视频/音频文件或文件夹的完整路径（文件夹会批量处理）："
+            "\n请输入视频/音频文件、文件夹或公开网页 URL："
         ).strip().strip('"').strip("'")
         if not raw_input:
             print("路径不能为空。")
             continue
+        if is_web_url(raw_input):
+            if not args.allow_web:
+                confirmation = input(
+                    "确认您有权处理此公开网页内容吗？请输入 yes 继续："
+                ).strip().lower()
+                if confirmation != "yes":
+                    print("未确认权限，已取消网页来源输入。")
+                    continue
+                args.allow_web = True
+            if args.output_to_source:
+                print("网页来源需要指定一个本地输出目录，不能写回临时下载目录。")
+                while True:
+                    raw_output_dir = input("请输入本地文本输出目录：").strip().strip('"').strip("'")
+                    if raw_output_dir:
+                        args.output_dir = Path(raw_output_dir).expanduser().resolve()
+                        args.output_to_source = False
+                        break
+            args.input = raw_input
+            args.input_files = []
+            break
         input_path = Path(raw_input).expanduser().resolve()
         input_files = collect_media_files(input_path, args.media_type)
         if not input_files:
@@ -608,7 +640,7 @@ def interactive_setup(args: argparse.Namespace) -> argparse.Namespace:
         print("\n输出目录：每个文件所在目录")
     else:
         print(f"\n统一输出目录：{args.output_dir}")
-    if args.input.is_dir():
+    if isinstance(args.input, Path) and args.input.is_dir():
         print(f"找到 {len(args.input_files)} 个媒体文件，将依次处理。")
     return args
 
@@ -663,6 +695,15 @@ def transcribe_one_file(
         "word_timestamps": args.word_timestamps,
         "condition_on_previous_text": args.condition_on_previous_text,
     }
+    source_url = getattr(args, "source_url", None)
+    if source_url:
+        options.update(
+            {
+                "source_url": source_url,
+                "source_title": getattr(args, "source_title", None),
+                "source_id": getattr(args, "source_id", None),
+            }
+        )
 
     written: list[Path] = []
     if "txt" in formats:
@@ -687,12 +728,8 @@ def transcribe_one_file(
     return written
 
 
-def main(argv: list[str] | None = None) -> int:
-    parser = build_parser()
-    args = parser.parse_args(argv)
-
-    if args.interactive or args.input is None:
-        args = interactive_setup(args)
+def _run_transcription(args: argparse.Namespace, parser: argparse.ArgumentParser) -> int:
+    """处理已经准备好的本地媒体文件。"""
 
     input_path = args.input.expanduser().resolve()
     input_files = getattr(args, "input_files", None) or collect_media_files(
@@ -720,6 +757,9 @@ def main(argv: list[str] | None = None) -> int:
         for current_input in input_files
     }
     output_stems = build_output_stems(input_files, output_dirs)
+    custom_output_stem = getattr(args, "output_stem", None)
+    if custom_output_stem and len(input_files) == 1:
+        output_stems[input_files[0]] = custom_output_stem
     work_items: list[tuple[int, Path]] = []
     skipped = 0
     for index, current_input in enumerate(input_files, start=1):
@@ -812,6 +852,46 @@ def main(argv: list[str] | None = None) -> int:
             file=sys.stderr,
         )
     return 0
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = build_parser()
+    args = parser.parse_args(argv)
+
+    if args.interactive or args.input is None:
+        args = interactive_setup(args)
+
+    raw_input = str(args.input).strip().strip('"').strip("'")
+    if is_web_url(raw_input):
+        if not args.allow_web:
+            parser.error(
+                "检测到网页 URL。只有在确认拥有处理权限时，才可添加 --allow-web。"
+            )
+        if args.output_to_source:
+            parser.error("网页来源不能使用 --output-to-source，请用 --output-dir 指定本地目录。")
+        if args.output_dir is None:
+            args.output_dir = Path.cwd() / "transcripts"
+
+        # 下载文件只在本次任务中使用，任务结束后自动清理临时媒体。
+        ffmpeg = resolve_ffmpeg(args.ffmpeg)
+        with tempfile.TemporaryDirectory(prefix="media-transcriber-web-") as temp_dir:
+            if not args.quiet:
+                print("正在下载公开网页媒体……", file=sys.stderr)
+            downloaded: DownloadedMedia = download_public_media(
+                raw_input,
+                Path(temp_dir),
+                ffmpeg=ffmpeg,
+            )
+            args.input = downloaded.path
+            args.input_files = [downloaded.path]
+            args.source_url = downloaded.webpage_url
+            args.source_title = downloaded.title
+            args.source_id = downloaded.media_id
+            args.output_stem = downloaded.path.stem
+            return _run_transcription(args, parser)
+
+    args.input = Path(raw_input).expanduser().resolve()
+    return _run_transcription(args, parser)
 
 
 if __name__ == "__main__":

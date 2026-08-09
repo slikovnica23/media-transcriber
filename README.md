@@ -1,6 +1,6 @@
 # Media Transcriber
 
-Media Transcriber 是一个本地运行的 Windows 视频/音频转文字工具，使用 `faster-whisper` 识别语音，支持 TXT、SRT、JSON、批量处理和图形界面。
+Media Transcriber 是一个本地运行的 Windows 视频/音频转文字工具，使用 `faster-whisper` 识别语音，支持 TXT、SRT、JSON、批量处理、公开网页来源和图形界面。
 
 项目将逐步从转写工具扩展为本地优先、证据可追溯的研究资料库，支持观点整理、时间线分析和基于指定资料的问答。详细规划见[项目路线图](ROADMAP.md)。
 
@@ -33,6 +33,23 @@ MediaTranscriber/
 ```
 
 双击 `MediaTranscriber.exe`，选择媒体文件或文件夹，然后点击“开始转写”。如果没有本地模型，程序会先弹出首次下载提示。
+
+## 处理公开网页视频
+
+程序支持将公开网页 URL 下载到临时目录后进行转写。网页下载由 `yt-dlp` 提供，常见支持站点可参考其[支持列表](https://github.com/yt-dlp/yt-dlp/blob/master/supportedsites.md)，但网站规则变化可能导致某个 URL 暂时不可用。
+
+使用前请确认您有权处理该内容。程序不会读取浏览器 Cookie，也不处理需要登录、付费墙、验证码或 DRM 的内容；网页媒体在任务完成后会从临时目录清理，JSON 输出会保留来源 URL。
+
+命令行示例：
+
+```powershell
+# 需要先安装 requirements.txt 中的 yt-dlp；必须指定本地输出目录
+python .\media_transcriber.py "https://example.com/video" `
+  --allow-web --language zh --model small --format txt `
+  --output-dir "E:\文本"
+```
+
+图形界面中，将网页 URL 粘贴到“媒体路径或网页 URL”，勾选“我确认有权处理此公开网页内容”，并指定文本输出目录即可。
 
 ## 从源码运行
 
@@ -84,6 +101,7 @@ media-transcriber/
 ├─ requirements-dev.txt
 ├─ media_transcriber.py          # 命令行入口和转写核心流程
 ├─ media_transcriber_gui.py      # Windows 图形界面
+├─ web_media.py                  # 公开网页媒体下载与来源信息
 ├─ model_manager.py              # 模型发现、缓存和首次下载规则
 ├─ speaker_diarization.py        # 为后续说话人分离预留的独立模块
 ├─ tests/                         # 自动测试

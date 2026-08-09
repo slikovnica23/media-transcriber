@@ -10,7 +10,7 @@ project_root = Path(SPECPATH).resolve().parent
 datas = []
 binaries = []
 hiddenimports = []
-for package_name in ("faster_whisper", "ctranslate2", "av"):
+for package_name in ("faster_whisper", "ctranslate2", "av", "yt_dlp"):
     package_datas, package_binaries, package_hiddenimports = collect_all(package_name)
     datas += package_datas
     binaries += package_binaries

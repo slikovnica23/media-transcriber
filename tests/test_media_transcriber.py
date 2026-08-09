@@ -24,6 +24,7 @@ from model_manager import (
     resolve_model_reference,
 )
 from speaker_diarization import annotate_segments_with_speakers
+from web_media import is_web_url
 
 
 class MediaTranscriberTests(unittest.TestCase):
@@ -192,6 +193,18 @@ class MediaTranscriberTests(unittest.TestCase):
         self.assertEqual(annotated[0]["speaker"], "说话人 1")
         self.assertEqual(annotated[1]["speaker"], "说话人 2")
         self.assertEqual(annotated[1]["speaker_id"], "SPEAKER_B")
+
+    def test_web_url_validation(self):
+        self.assertTrue(is_web_url("https://example.com/video/123"))
+        self.assertTrue(is_web_url("http://example.com/video"))
+        self.assertFalse(is_web_url("ftp://example.com/video"))
+        self.assertFalse(is_web_url("C:/media/video.mp4"))
+        self.assertFalse(is_web_url("https:///video"))
+
+    def test_web_input_requires_explicit_permission(self):
+        with self.assertRaises(SystemExit) as context:
+            main(["https://example.com/video", "--quiet"])
+        self.assertEqual(context.exception.code, 2)
 
 
 if __name__ == "__main__":

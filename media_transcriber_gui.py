@@ -35,6 +35,7 @@ from model_manager import (
     is_usable_model_dir,
     model_search_roots,
 )
+from web_media import is_web_url, yt_dlp_available
 
 
 SOURCE_DIR = Path(__file__).resolve().parent
@@ -104,7 +105,10 @@ def build_command(options: Mapping[str, Any]) -> list[str]:
         if value:
             command.extend([flag, value])
 
-    if not str(options.get("output_dir") or "").strip():
+    input_value = str(options.get("input_path") or "").strip()
+    if is_web_url(input_value):
+        command.append("--allow-web")
+    elif not str(options.get("output_dir") or "").strip():
         command.append("--output-to-source")
 
     for key, flag in (("device", "--device"), ("compute_type", "--compute-type")):
@@ -148,6 +152,7 @@ class TranscriberApp:
         self.skip_existing_var = tk.BooleanVar(value=True)
         self.word_timestamps_var = tk.BooleanVar(value=False)
         self.diarization_var = tk.BooleanVar(value=False)
+        self.web_permission_var = tk.BooleanVar(value=False)
         self.status_var = tk.StringVar(value="请选择要转写的视频或音频")
         self.environment_var = tk.StringVar(value="正在检查环境……")
         self.run_started_at: float | None = None
@@ -252,7 +257,7 @@ class TranscriberApp:
         self._add_path_row(
             settings,
             1,
-            "媒体路径",
+            "媒体路径或网页 URL",
             self.input_var,
             "选择文件",
             self._choose_file,
@@ -355,6 +360,18 @@ class TranscriberApp:
             variable=self.diarization_var,
             state="disabled",
         ).pack(side="left", padx=(18, 0))
+
+        web_checks = ttk.Frame(settings)
+        web_checks.grid(row=13, column=1, columnspan=3, pady=(4, 0), sticky="w")
+        ttk.Checkbutton(
+            web_checks,
+            text="我确认有权处理此公开网页内容",
+            variable=self.web_permission_var,
+        ).pack(side="left")
+        ttk.Label(
+            web_checks,
+            text="不处理登录、付费墙、验证码或 DRM 内容",
+        ).pack(side="left", padx=(10, 0))
 
         actions = ttk.Frame(self.root, padding=(12, 6))
         actions.grid(row=1, column=0, sticky="ew")
@@ -593,7 +610,10 @@ class TranscriberApp:
             model_status = "模型目录不可用，请选择模型目录并扫描"
 
         ffmpeg_status = f"FFmpeg 已找到：{Path(ffmpeg).name}" if ffmpeg else "未找到 FFmpeg"
-        self.environment_var.set(f"{ffmpeg_status}；{model_status}；说话人分离功能将在后续版本加入")
+        web_status = "网页下载组件已找到" if yt_dlp_available() else "网页下载组件未安装（需要 yt-dlp）"
+        self.environment_var.set(
+            f"{ffmpeg_status}；{model_status}；{web_status}；说话人分离功能将在后续版本加入"
+        )
 
     def _validate(self) -> dict[str, Any] | None:
         if not getattr(sys, "frozen", False) and not CLI_SCRIPT.is_file():
@@ -602,17 +622,33 @@ class TranscriberApp:
 
         input_text = clean_path_text(self.input_var.get())
         if not input_text:
-            messagebox.showwarning("缺少输入", "请选择视频、音频文件或文件夹。")
+            messagebox.showwarning("缺少输入", "请选择视频、音频文件、文件夹或输入网页 URL。")
             return None
-        input_path = Path(input_text).expanduser().resolve()
-        if not input_path.exists():
-            messagebox.showerror("输入不存在", f"找不到：\n{input_path}")
-            return None
-
         media_type = self.media_type_var.get()
-        if not collect_media_files(input_path, media_type):
-            messagebox.showerror("没有可处理的媒体", "当前路径中没有符合所选类型的媒体文件。")
-            return None
+        input_is_web = is_web_url(input_text)
+        if input_is_web:
+            if not self.web_permission_var.get():
+                messagebox.showwarning(
+                    "需要确认权限",
+                    "处理网页内容前，请确认您有权使用该公开网页视频。",
+                )
+                return None
+            if not yt_dlp_available():
+                messagebox.showerror(
+                    "缺少网页下载组件",
+                    "网页 URL 功能需要 yt-dlp。请在项目环境中运行：\n"
+                    "python -m pip install -r requirements.txt",
+                )
+                return None
+            input_path: Path | str = input_text
+        else:
+            input_path = Path(input_text).expanduser().resolve()
+            if not input_path.exists():
+                messagebox.showerror("输入不存在", f"找不到：\n{input_path}")
+                return None
+            if not collect_media_files(input_path, media_type):
+                messagebox.showerror("没有可处理的媒体", "当前路径中没有符合所选类型的媒体文件。")
+                return None
 
         model = clean_path_text(self.model_var.get())
         if not model:
@@ -660,6 +696,12 @@ class TranscriberApp:
             return None
 
         output_dir = clean_path_text(self.output_dir_var.get())
+        if input_is_web and not output_dir:
+            messagebox.showwarning(
+                "需要输出目录",
+                "网页视频会下载到临时目录，请先指定文本输出目录。",
+            )
+            return None
         if output_dir and Path(output_dir).expanduser().exists() and not Path(output_dir).expanduser().is_dir():
             messagebox.showerror("输出目录无效", "输出路径必须是文件夹。")
             return None
